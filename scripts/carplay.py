@@ -48,6 +48,15 @@ def open_window() -> None:
         'of menu bar item "I/O" of menu bar 1\n'
         "end tell"
     )
+    # Whether the CarPlay window showed: the Simulator's windows, and the Mac's screen.
+    time.sleep(5)
+    names = osascript('tell application "System Events" to tell process "Simulator" to get name of every window')
+    print(f"Simulator windows: {names}")
+    debug = ROOT / "build/carplay-debug"
+    debug.mkdir(parents=True, exist_ok=True)
+    subprocess.run(["screencapture", "-x", "-C", str(debug / "mac-screen-after-open.png")], check=False)
+    if "CarPlay" not in names:
+        raise SystemExit(f"No CarPlay window after I/O › External Displays › CarPlay: {names}")
 
 
 def arrange_windows() -> None:

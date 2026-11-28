@@ -249,7 +249,8 @@ shoot_carplay() {
   tmp=$(mktemp -d)
   mkdir -p build/carplay-debug
   rm -f build/carplay-debug/simctl-failed
-  udid=$(xcrun simctl create "Carburants screenshots CarPlay" "$CARPLAY_IPHONE" "$runtime")
+  # No "CarPlay" in the device's name: its window would be taken for the CarPlay one.
+  udid=$(xcrun simctl create "Carburants screenshots car" "$CARPLAY_IPHONE" "$runtime")
   trap 'osascript -e "quit app \"Simulator\"" >/dev/null 2>&1 || true; xcrun simctl delete "$udid" >/dev/null 2>&1 || true' RETURN
   prepare "$udid" "$tmp"
   xcrun simctl ui "$udid" appearance light
@@ -262,6 +263,7 @@ shoot_carplay() {
     echo "::warning title=CarPlay screenshots::could not open the Simulator's CarPlay screen, previous ones kept: ${opened//$'\n'/ }"
     return 0
   fi
+  echo "$opened"
   sleep $((DELAY * 2))
   # The app is opened once from its icon (a relaunch does not reconnect its CarPlay scene), then each screen is
   # reached as a driver would: the Liste tab, its first row, back, the Réglages tab (points of the 800 x 480 screen).
