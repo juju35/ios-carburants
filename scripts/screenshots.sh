@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # App Store screenshots (iPhone 6.9" and iPad 13", the two sizes App Store Connect requires), iPhone Duo screenshots
-# (cover screen, inner screen open flat, half folded), CarPlay screenshots and the README's smaller copies, from the app's demo mode
-# (sample stations around Rennes) on fresh simulators.
+# (cover screen, inner screen open flat, half folded) and the README's smaller copies, from the app's demo mode (sample
+# stations around Rennes) on fresh simulators. No CarPlay: the iOS 27 simulators have no CarPlay screen anymore.
 #
 #   scripts/screenshots.sh
 #   IPHONE="iPhone 18 Pro Max" IPAD="iPad Pro 13-inch (M4)" scripts/screenshots.sh   # other device types
 #
-# Needs Xcode, XcodeGen and Python 3 with Pillow and NumPy (pip install pillow numpy). The iPhone Duo ones also need the iOS 27.1
+# Needs Xcode, XcodeGen and Python 3 with Pillow (pip install pillow). The iPhone Duo ones also need the iOS 27.1
 # simulator runtime (xcodebuild -downloadPlatform iOS) and duoctl, which folds the simulator
 # (github.com/skarol/duoctl); without them they are skipped. The Screenshots workflow runs it.
 set -Eeuo pipefail
@@ -63,13 +63,11 @@ app="${APP:-}"
 if [ -z "$app" ]; then
   [ -d Carburants.xcodeproj ] || xcodegen --quiet
   derived=build/screenshots
-  # Signed to run locally with the CarPlay entitlement: the Simulator's CarPlay screen only lists apps that have it.
-  # Its errors as annotations in CI.
+  # Signed to run locally. Its errors as annotations in CI.
   mkdir -p build
   if ! xcodebuild build -quiet -project Carburants.xcodeproj -scheme Carburants -configuration Debug \
     -destination 'generic/platform=iOS Simulator' -derivedDataPath "$derived" \
-    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= \
-    CARBURANTS_ENTITLEMENTS=Config/CarburantsCarPlay.entitlements >build/screenshots-build.log 2>&1; then
+    CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= >build/screenshots-build.log 2>&1; then
     cat build/screenshots-build.log
     if [ -n "${GITHUB_ACTIONS:-}" ]; then
       errors=$(grep -E "error|requires|Signing" build/screenshots-build.log | head -20)
@@ -222,74 +220,8 @@ shoot_duo() {
   ls "$OUT/iphone-duo"/*.png
 }
 
-# CarPlay: the Simulator's CarPlay screen (I/O › External Displays › CarPlay). Xcode 27's Device Hub has no CarPlay
-# for simulators, so this uses the Simulator app of Xcode 26 (CARPLAY_SIMULATOR to choose another) on the newest iOS
-# simulator; the Screenshots workflow runs it on a macOS 26 runner, with the app built by Xcode 27. The app's CarPlay
-# scene only starts from its icon on the CarPlay screen, clicked by scripts/carplay.py (needs Accessibility for
-# osascript). Skipped, the previous screenshots kept, when something fails.
-CARPLAY_IPHONE="${CARPLAY_IPHONE:-iPhone 17 Pro Max}"
-shoot_carplay() {
-  local dir="$OUT/carplay" tmp udid n=1 screen simulator opened
-  # The selected Xcode's when it still has one (Xcode 26), else the latest installed Xcode 26's.
-  simulator="${CARPLAY_SIMULATOR:-$(ls -d "$(xcode-select -p)/Applications/Simulator.app" \
-    /Applications/Xcode_26*.app/Contents/Developer/Applications/Simulator.app 2>/dev/null | head -1 || true)}"
-  local runtime
-  runtime=$(runtime_for "$CARPLAY_IPHONE")
-  if [ -z "$simulator" ] || [ ! -d "$simulator" ] || [ -z "$runtime" ]; then
-    echo "::warning title=CarPlay screenshots::no Xcode 26 Simulator app ($simulator) or iOS $MIN_IOS runtime for $CARPLAY_IPHONE, previous ones kept. Installed: $(ls -d /Applications/Xcode*.app 2>/dev/null | tr '\n' ' '), $(xcrun simctl list runtimes | grep -c iOS) iOS runtimes"
-    return 0
-  fi
-  echo "CarPlay: $simulator, $runtime"
-  tmp=$(mktemp -d)
-  mkdir -p build/carplay-debug
-  udid=$(xcrun simctl create "Carburants screenshots CarPlay" "$CARPLAY_IPHONE" "$runtime")
-  trap 'osascript -e "quit app \"Simulator\"" >/dev/null 2>&1 || true; xcrun simctl delete "$udid" >/dev/null 2>&1 || true' RETURN
-  prepare "$udid" "$tmp"
-  xcrun simctl ui "$udid" appearance light
-  if ! opened=$(trap - ERR; open "$simulator" --args -CurrentDeviceUDID "$udid" 2>&1); then
-    echo "::warning title=CarPlay screenshots::could not open $simulator: ${opened//$'\n'/ }"
-    return 0
-  fi
-  sleep "$DELAY"
-  if ! opened=$(trap - ERR; python3 scripts/carplay.py open 2>&1); then
-    echo "::warning title=CarPlay screenshots::could not open the Simulator's CarPlay screen, previous ones kept: ${opened//$'\n'/ }"
-    return 0
-  fi
-  sleep $((DELAY * 2))
-  # The app is opened once from its icon (a relaunch does not reconnect its CarPlay scene), then each screen is
-  # reached as a driver would: the Liste tab, its first row, back, the Réglages tab (points of the 800 x 480 screen).
-  launch "$udid" list
-  sleep 3
-  if ! opened=$(trap - ERR; python3 scripts/carplay.py tap "$udid" build/carplay-debug/home.png 2>&1); then
-    echo "::warning title=CarPlay screenshots::could not open Carburants on the CarPlay screen, previous ones kept: ${opened//$'\n'/ }"
-    return 0
-  fi
-  echo "$opened"
-  local step steps=("map" "list:414:44" "detail:560:126" "-:140:44" "fuels:550:44") point
-  for step in "${steps[@]}"; do
-    screen="${step%%:*}"
-    if [ "$step" != "$screen" ]; then
-      point="${step#*:}"
-      if ! opened=$(trap - ERR; python3 scripts/carplay.py click "$udid" "${point%%:*}" "${point##*:}" 2>&1); then
-        echo "::warning title=CarPlay screenshots::$screen: ${opened//$'\n'/ }, previous ones kept"
-        return 0
-      fi
-    fi
-    [ "$screen" != "-" ] || continue
-    # Map tiles and logos.
-    sleep $((n == 1 ? DELAY * 2 : DELAY / 2))
-    xcrun simctl io "$udid" screenshot --display=external --type=png "$(printf '%s/%02d-%s.png' "$tmp" "$n" "$screen")" >/dev/null
-    n=$((n + 1))
-  done
-  rm -rf "$dir"
-  mv "$tmp" "$dir"
-  # For the Screenshots workflow: this runner took new ones (the others keep the previous ones).
-  touch build/carplay-debug/taken
-  ls "$dir"/*.png
-}
-
-# ONLY="iphone ipad duo carplay" (any of them, or build) takes just those; all by default.
-only="${ONLY:-iphone ipad duo carplay}"
+# ONLY="iphone ipad duo" (any of them, or build) takes just those; all by default.
+only="${ONLY:-iphone ipad duo}"
 for part in ${only//,/ }; do
   case "$part" in
     build) exit 0 ;;
@@ -305,7 +237,6 @@ for part in ${only//,/ }; do
         echo "::warning title=iPhone Duo screenshots::duoctl failed, previous ones kept"
       fi
       ;;
-    carplay) shoot_carplay ;;
     *) echo "Unknown ONLY part: $part" >&2; exit 2 ;;
   esac
 done

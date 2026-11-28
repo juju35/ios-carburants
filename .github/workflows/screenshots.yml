@@ -1,8 +1,10 @@
 name: Screenshots
 
-# Takes the App Store, iPhone Duo and CarPlay screenshots (appstore/screenshots) and the README's copies (screenshots/)
+# Takes the App Store and iPhone Duo screenshots (appstore/screenshots) and the README's copies (screenshots/)
 # again from the app's demo mode, and commits them when they change: on the pull request's branch, since main only
 # takes changes through pull requests (run from main by hand, they go to a pull request of their own).
+# No CarPlay: the iOS 27 simulators have no CarPlay screen anymore (black or no window, Xcode 27's Device Hub only
+# supports CarPlay with a physical iPhone), and the app needs iOS 27.1.
 on:
   pull_request:
     paths:
@@ -12,7 +14,6 @@ on:
       - scripts/screenshots.sh
       - scripts/screenshots_post.py
       - scripts/screenshots_unchanged.py
-      - scripts/carplay.py
       - .github/workflows/screenshots.yml
   workflow_dispatch:
     inputs:
@@ -20,11 +21,6 @@ on:
         description: Commit every new screenshot, even when it barely differs (subtle changes such as Liquid Glass)
         type: boolean
         default: false
-      only:
-        description: Take only these screenshots
-        type: choice
-        options: [all, devices, carplay]
-        default: all
       trial:
         description: Push the screenshots to the screenshots-trial branch instead of committing them
         type: boolean
@@ -62,7 +58,6 @@ jobs:
   # iPhone, iPad, iPhone Duo.
   devices:
     needs: app
-    if: inputs.only != 'carplay'
     runs-on: xcode-27
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
@@ -104,48 +99,8 @@ jobs:
             appstore/screenshots/ipad-13
             appstore/screenshots/iphone-duo
 
-  # Xcode 27's Device Hub has no CarPlay for simulators: Xcode 26's Simulator app, on macOS 26.
-  # On some runners the CarPlay screen takes no input at all (clicks and keys land on the app's icon and nothing
-  # happens, on every new simulator of that runner), on others it works: 4 runners at once, the first one that took the
-  # screenshots wins (the repository is public, macOS runners cost nothing).
-  carplay:
-    needs: app
-    if: inputs.only != 'devices'
-    runs-on: macos-26
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Tools
-        run: python3 -m pip install --break-system-packages pillow numpy
-
-      - uses: actions/download-artifact@v7
-        with:
-          name: app
-          path: ${{ runner.temp }}
-
-      - name: Take screenshots
-        run: |
-          ditto -x -k "$RUNNER_TEMP/app.zip" "$RUNNER_TEMP"
-          # build/carplay-debug/taken when this runner took new ones.
-          APP="$RUNNER_TEMP/Carburants.app" ONLY=carplay scripts/screenshots.sh
-
-      # The screenshots, with what the CarPlay screen showed before each tap, to see what went wrong.
-      - if: always()
-        uses: actions/upload-artifact@v6
-        with:
-          name: carplay-${{ matrix.shard }}
-          path: |
-            appstore/screenshots/carplay
-            build/carplay-debug
-          if-no-files-found: ignore
-
   commit:
-    needs: [devices, carplay]
-    if: always() && (needs.devices.result == 'success' || needs.carplay.result == 'success')
+    needs: devices
     runs-on: ubuntu-latest
     steps:
       # The pull request's branch itself (not the merge commit), so the screenshots can be committed onto it.
@@ -160,16 +115,7 @@ jobs:
       - name: README copies
         run: |
           shots="$RUNNER_TEMP/shots"
-          if [ -d "$shots/devices" ]; then cp -R "$shots/devices/." appstore/screenshots/; fi
-          # The first CarPlay runner that took new screenshots (the others kept the previous ones).
-          for carplay in "$shots"/carplay-*; do
-            if [ -f "$carplay/build/carplay-debug/taken" ]; then
-              echo "CarPlay screenshots from $(basename "$carplay")"
-              rm -rf appstore/screenshots/carplay
-              cp -R "$carplay/appstore/screenshots/carplay" appstore/screenshots/
-              break
-            fi
-          done
+          cp -R "$shots/devices/." appstore/screenshots/
           python3 -m pip install --break-system-packages pillow
           python3 scripts/screenshots_post.py appstore/screenshots screenshots
 
@@ -181,9 +127,6 @@ jobs:
           trial="$RUNNER_TEMP/trial"
           mkdir -p "$trial"
           cp -R appstore/screenshots screenshots "$trial"/
-          for carplay in "$RUNNER_TEMP"/shots/carplay-*; do
-            cp -R "$carplay/build/carplay-debug" "$trial/$(basename "$carplay")-debug" 2>/dev/null || true
-          done
           cd "$trial"
           git init -q -b screenshots-trial
           git add -A
