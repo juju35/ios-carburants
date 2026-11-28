@@ -218,6 +218,8 @@ def capture(udid: str, path: Path) -> Image.Image:
 
 def capture_window(path: Path) -> Image.Image:
     """The CarPlay window's content (under its title bar) from the Mac's screen, scaled to the CarPlay screen's size."""
+    arrange_windows()
+    time.sleep(1)
     left, top, width, height = window_bounds()
     content = round(width * SCREEN[1] / SCREEN[0])
     region = f"{left},{top + height - content},{width},{content}"
