@@ -58,6 +58,10 @@ def arrange_windows() -> None:
         'tell application "System Events" to tell process "Simulator"\n'
         '  set carplay to first window whose name contains "CarPlay"\n'
         "  set position of carplay to {0, 40}\n"
+        # At least the CarPlay screen's size in points (a window capture then has every pixel), if it can be resized.
+        "  try\n"
+        "    set size of carplay to {800, 540}\n"
+        "  end try\n"
         "  set {width, height} to size of carplay\n"
         '  repeat with other in (windows whose name does not contain "CarPlay")\n'
         "    set position of other to {width + 60, 40}\n"
@@ -194,17 +198,37 @@ def changed(before: Image.Image, after: Image.Image) -> bool:
     return float((difference > 64).mean()) > 0.02
 
 
+# Size of the CarPlay screen, in points.
+SCREEN = (800, 480)
+
+
 def capture(udid: str, path: Path) -> Image.Image:
-    """The CarPlay screen. Retried: the simulator sometimes times out on it ("Timeout waiting for screen surfaces",
-    exit 60), above all the iOS 27.2 one."""
+    """The CarPlay screen. Through simctl, retried: the simulator sometimes times out on it ("Timeout waiting for screen
+    surfaces", exit 60). Xcode 27's simctl with Xcode 26's Simulator app (the Screenshots workflow) can time out every
+    time: then the CarPlay window itself is captured from the Mac's screen, at the screen's size."""
     command = ["xcrun", "simctl", "io", udid, "screenshot", "--display=external", "--type=png", str(path)]
-    for attempt in range(5):
+    for attempt in range(3):
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         if result.returncode == 0:
             return Image.open(path)
-        print(f"CarPlay screenshot failed ({result.returncode}): {result.stderr.strip()}", file=sys.stderr)
-        time.sleep(3 * (attempt + 1))
-    raise SystemExit(f"No CarPlay screenshot: {result.stderr.strip()}")
+        print(f"simctl CarPlay screenshot failed ({result.returncode}): {result.stderr.strip()}", file=sys.stderr)
+        time.sleep(2 * (attempt + 1))
+    return capture_window(path)
+
+
+def capture_window(path: Path) -> Image.Image:
+    """The CarPlay window's content (under its title bar) from the Mac's screen, scaled to the CarPlay screen's size."""
+    left, top, width, height = window_bounds()
+    content = round(width * SCREEN[1] / SCREEN[0])
+    region = f"{left},{top + height - content},{width},{content}"
+    raw = path.with_name(f"{path.stem}-window.png")
+    subprocess.run(["screencapture", "-x", "-o", "-R", region, str(raw)], check=True, capture_output=True)
+    image = Image.open(raw).convert("RGB")
+    print(f"CarPlay window {left},{top} {width}x{height}: captured {image.width}x{image.height}", file=sys.stderr)
+    image = image.resize(SCREEN, Image.Resampling.LANCZOS)
+    image.save(path)
+    raw.unlink(missing_ok=True)
+    return image
 
 
 def grid_icon(screen: Image.Image) -> tuple[float, float] | None:
