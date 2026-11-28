@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# All of ios-carburants' screenshots on this Mac: iPhone 6.9", iPad 13", iPhone Duo (closed, open, half folded) and
-# CarPlay, then optionally a pull request with them. Prepares what scripts/screenshots.sh needs and runs it.
+# All of ios-carburants' screenshots on this Mac: iPhone 6.9", iPad 13" and iPhone Duo (closed, open, half folded),
+# then optionally a pull request with them. Prepares what scripts/screenshots.sh needs and runs it.
 #
 #   scripts/screenshots-local.sh               # everything
 #   ONLY="iphone ipad" scripts/screenshots-local.sh
 #   scripts/screenshots-local.sh --pr          # and open a pull request with the new screenshots
 #
-# Needs: Xcode 27.1 selected (xcode-select), Homebrew. CarPlay also needs Xcode 26 installed next to it (its Simulator
-# app is the only one with the CarPlay screen: xcodes install 26.0.1) and Accessibility for this terminal
-# (System Settings › Privacy & Security › Accessibility), as scripts/carplay.py clicks the CarPlay window.
+# Needs: Xcode 27.1 selected (xcode-select), Homebrew. No CarPlay: the iOS 27 simulators have no CarPlay screen.
 set -Eeuo pipefail
 cd "$(dirname "$0")/.."
 
-ONLY="${ONLY:-iphone ipad duo carplay}"
+ONLY="${ONLY:-iphone ipad duo}"
 PR=false
 [ "${1:-}" = "--pr" ] && PR=true
 DUOCTL_SHA=efd5e3d62fd85f555057b429deafcc9c81123454   # same pinned commit as the Screenshots workflow
@@ -34,9 +32,9 @@ sdk=$(xcrun --sdk iphonesimulator --show-sdk-version)
 # Tools.
 say "Tools"
 command -v xcodegen >/dev/null || brew install xcodegen
-if ! python3 -c 'import PIL, numpy' 2>/dev/null; then
-  python3 -m pip install --user pillow numpy 2>/dev/null \
-    || python3 -m pip install --user --break-system-packages pillow numpy
+if ! python3 -c 'import PIL' 2>/dev/null; then
+  python3 -m pip install --user pillow 2>/dev/null \
+    || python3 -m pip install --user --break-system-packages pillow
 fi
 
 # iOS runtime no older than the deployment target.
@@ -64,22 +62,6 @@ if has duo; then
   git -C "$DUOCTL_DIR" checkout -q "$DUOCTL_SHA"
   export PATH="$DUOCTL_DIR/skills/duoctl/scripts:$PATH"
   command -v duoctl >/dev/null || die "duoctl not found in $DUOCTL_DIR"
-fi
-
-# CarPlay: Xcode 26's Simulator app, and Accessibility for the clicks.
-if has carplay; then
-  say "CarPlay"
-  sim="${CARPLAY_SIMULATOR:-$(ls -d /Applications/Xcode*26*.app/Contents/Developer/Applications/Simulator.app 2>/dev/null | tail -1 || true)}"
-  if [ -z "$sim" ] || [ ! -d "$sim" ]; then
-    warn "no Xcode 26 Simulator app: CarPlay skipped (xcodes install 26.0.1 --path /Applications/Xcode-26.0.1.app)"
-    ONLY="${ONLY//carplay/}"
-  elif ! osascript -e 'tell application "System Events" to get name of first process' >/dev/null 2>&1; then
-    warn "no Accessibility for this terminal: CarPlay skipped (System Settings › Privacy & Security › Accessibility)"
-    ONLY="${ONLY//carplay/}"
-  else
-    export CARPLAY_SIMULATOR="$sim"
-    echo "$sim"
-  fi
 fi
 
 ONLY=$(echo $ONLY)   # squeeze spaces
