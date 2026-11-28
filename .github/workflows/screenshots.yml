@@ -139,7 +139,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        # Not every iPhone shows the CarPlay window on the iOS 27 simulators: a different one per runner.
+        iphone: [iPhone 17 Pro Max, iPhone 17, iPhone Air, iPhone Duo]
     steps:
       - uses: actions/checkout@v7
 
@@ -166,7 +167,7 @@ jobs:
           ditto -x -k "$RUNNER_TEMP/app.zip" "$RUNNER_TEMP"
           ditto -x -k "$RUNNER_TEMP/simulator.zip" "$RUNNER_TEMP"
           # build/carplay-debug/taken when this runner took new ones.
-          APP="$RUNNER_TEMP/Carburants.app" ONLY=carplay CARPLAY_IPHONE="iPhone Duo" \
+          APP="$RUNNER_TEMP/Carburants.app" ONLY=carplay CARPLAY_IPHONE="${{ matrix.iphone }}" \
             CARPLAY_SIMULATOR="$RUNNER_TEMP/Xcode26.app/Contents/Developer/Applications/Simulator.app" \
             scripts/screenshots.sh
 
@@ -174,7 +175,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v6
         with:
-          name: carplay-${{ matrix.shard }}
+          name: carplay-${{ strategy.job-index }}
           path: |
             appstore/screenshots/carplay
             build/carplay-debug
