@@ -116,7 +116,7 @@ jobs:
       - uses: actions/checkout@v7
       - name: Package Xcode 26's Simulator app
         run: |
-          xcode=$(ls -d /Applications/Xcode_26.*.app | sort -V | tail -1)
+          xcode=$(find /Applications -maxdepth 1 -name "Xcode_26.*.app" | sort -V | tail -1)
           echo "From $xcode"
           python3 scripts/package_simulator.py "$xcode" "$RUNNER_TEMP/Xcode26.app"
           ditto -c -k --keepParent "$RUNNER_TEMP/Xcode26.app" "$RUNNER_TEMP/simulator.zip"
