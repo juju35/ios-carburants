@@ -234,13 +234,15 @@ def capture_window(path: Path) -> Image.Image:
     left, top, width, height = window_bounds()
     content = round(width * SCREEN[1] / SCREEN[0])
     region = f"{left},{top + height - content},{width},{content}"
+    mac = SIMCTL_FAILED.with_name("mac-screen-first-capture.png")
+    if not mac.exists():
+        subprocess.run(["screencapture", "-x", "-C", str(mac)], check=False)
     raw = path.with_name(f"{path.stem}-window.png")
     subprocess.run(["screencapture", "-x", "-o", "-R", region, str(raw)], check=True, capture_output=True)
     image = Image.open(raw).convert("RGB")
     print(f"CarPlay window {left},{top} {width}x{height}: captured {image.width}x{image.height}", file=sys.stderr)
     image = image.resize(SCREEN, Image.Resampling.LANCZOS)
     image.save(path)
-    raw.unlink(missing_ok=True)
     return image
 
 

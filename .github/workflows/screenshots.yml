@@ -181,8 +181,9 @@ jobs:
           if-no-files-found: ignore
 
   commit:
-    needs: [devices, carplay]
-    if: always() && (needs.devices.result == 'success' || needs.carplay.result == 'success')
+    needs: [app, devices, carplay]
+    # A CarPlay shard can fail (a simulator that shuts down) while another took the screenshots.
+    if: always() && needs.app.result == 'success' && (needs.devices.result == 'success' || needs.carplay.result == 'success' || needs.carplay.result == 'failure')
     runs-on: ubuntu-latest
     steps:
       # The pull request's branch itself (not the merge commit), so the screenshots can be committed onto it.
