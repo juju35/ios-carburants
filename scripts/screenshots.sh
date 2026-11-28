@@ -109,18 +109,33 @@ shoot() {
   done
 }
 
+# boot <udid>: boots it and waits until it is ready, at most BOOT_TIMEOUT seconds a try: the iOS 27.2 simulator at
+# times never finishes booting (simctl bootstatus then waits forever). Shut down and booted again, a few times.
+BOOT_TIMEOUT="${BOOT_TIMEOUT:-300}"
+boot() {
+  local attempt udid="$1"
+  for attempt in 1 2 3; do
+    (trap - ERR; xcrun simctl boot "$udid" 2>/dev/null) || true
+    if (trap - ERR; perl -e 'alarm shift; exec @ARGV' "$BOOT_TIMEOUT" xcrun simctl bootstatus "$udid" -b >/dev/null); then
+      return 0
+    fi
+    echo "$udid not ready after $BOOT_TIMEOUT s ($attempt), shut down and booted again"
+    (trap - ERR; xcrun simctl shutdown "$udid" 2>/dev/null) || true
+  done
+  echo "::error title=Screenshots::$udid did not boot"
+  return 1
+}
+
 # prepare <udid> <folder>: French system (status bar date, system sheets), 9:41 status bar, the app installed.
 prepare() {
   local udid="$1" dir="$2"
-  xcrun simctl boot "$udid"
-  xcrun simctl bootstatus "$udid" -b >/dev/null
+  boot "$udid"
   # Right after the boot, the system may refuse it for a moment (simctl exits with 149).
   retry xcrun simctl spawn "$udid" defaults write -g AppleLanguages -array fr-FR
   retry xcrun simctl spawn "$udid" defaults write -g AppleLocale fr_FR
   # Booted again for the language to apply.
   xcrun simctl shutdown "$udid"
-  xcrun simctl boot "$udid"
-  xcrun simctl bootstatus "$udid" -b >/dev/null
+  boot "$udid"
   xcrun simctl status_bar "$udid" override --time 9:41 --dataNetwork wifi --wifiMode active --wifiBars 3 \
     --cellularMode active --cellularBars 4 --batteryState charged --batteryLevel 100
   xcrun simctl install "$udid" "$app"
@@ -140,8 +155,7 @@ launch() {
     # The iOS 27.2 simulator sometimes shuts itself down after a failed launch: booted again before the next try.
     if ! xcrun simctl list devices booted | grep -q "$udid"; then
       echo "$udid shut down, booting it again"
-      (trap - ERR; xcrun simctl boot "$udid" 2>/dev/null) || true
-      xcrun simctl bootstatus "$udid" -b >/dev/null
+      boot "$udid"
     fi
     if xcrun simctl launch "$udid" "$BUNDLE" -demo YES -demoScreen "$screen" -AppleLanguages '(fr)' -AppleLocale fr_FR \
       "$@" >/dev/null; then
@@ -165,8 +179,7 @@ snap() {
     [ "$attempt" -lt 3 ] || return 1
     echo "Screenshot $attempt failed on $udid ($screen), trying again"
     if ! xcrun simctl list devices booted | grep -q "$udid"; then
-      (trap - ERR; xcrun simctl boot "$udid" 2>/dev/null) || true
-      xcrun simctl bootstatus "$udid" -b >/dev/null
+      boot "$udid"
     fi
     launch "$udid" "$screen"
     sleep "$DELAY"

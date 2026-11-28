@@ -55,10 +55,19 @@ jobs:
           path: ${{ runner.temp }}/app.zip
           retention-days: 1
 
-  # iPhone, iPad, iPhone Duo.
+  # iPhone, iPad and iPhone Duo on runners of their own, in parallel: a simulator that hangs (the iOS 27.2 one at
+  # times never finishes booting) only costs its own screenshots, stopped by the timeout instead of holding the others.
   devices:
     needs: app
     runs-on: xcode-27
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { part: iphone, folder: iphone-6.9 }
+          - { part: ipad, folder: ipad-13 }
+          - { part: duo, folder: iphone-duo }
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
     steps:
@@ -89,18 +98,18 @@ jobs:
       - name: Take screenshots
         run: |
           ditto -x -k "$RUNNER_TEMP/app.zip" "$RUNNER_TEMP"
-          APP="$RUNNER_TEMP/Carburants.app" ONLY="iphone ipad duo" scripts/screenshots.sh
+          APP="$RUNNER_TEMP/Carburants.app" ONLY="${{ matrix.part }}" scripts/screenshots.sh
 
       - uses: actions/upload-artifact@v6
         with:
-          name: devices
-          path: |
-            appstore/screenshots/iphone-6.9
-            appstore/screenshots/ipad-13
-            appstore/screenshots/iphone-duo
+          name: devices-${{ matrix.part }}
+          path: appstore/screenshots/${{ matrix.folder }}
+          if-no-files-found: ignore
 
+  # What the runners that succeeded took (the others keep the previous screenshots).
   commit:
-    needs: devices
+    needs: [app, devices]
+    if: always() && needs.app.result == 'success' && needs.devices.result != 'cancelled'
     runs-on: ubuntu-latest
     steps:
       # The pull request's branch itself (not the merge commit), so the screenshots can be committed onto it.
@@ -115,7 +124,13 @@ jobs:
       - name: README copies
         run: |
           shots="$RUNNER_TEMP/shots"
-          cp -R "$shots/devices/." appstore/screenshots/
+          # Each artifact holds its folder's files (devices-ipad: ipad-13).
+          for part in iphone:iphone-6.9 ipad:ipad-13 duo:iphone-duo; do
+            if [ -d "$shots/devices-${part%%:*}" ]; then
+              echo "Screenshots from devices-${part%%:*}"
+              cp -R "$shots/devices-${part%%:*}/." "appstore/screenshots/${part##*:}/"
+            fi
+          done
           python3 -m pip install --break-system-packages pillow
           python3 scripts/screenshots_post.py appstore/screenshots screenshots
 
