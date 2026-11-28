@@ -248,6 +248,7 @@ shoot_carplay() {
   echo "CarPlay: $simulator, $runtime"
   tmp=$(mktemp -d)
   mkdir -p build/carplay-debug
+  rm -f build/carplay-debug/simctl-failed
   udid=$(xcrun simctl create "Carburants screenshots CarPlay" "$CARPLAY_IPHONE" "$runtime")
   trap 'osascript -e "quit app \"Simulator\"" >/dev/null 2>&1 || true; xcrun simctl delete "$udid" >/dev/null 2>&1 || true' RETURN
   prepare "$udid" "$tmp"

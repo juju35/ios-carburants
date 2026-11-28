@@ -202,17 +202,28 @@ def changed(before: Image.Image, after: Image.Image) -> bool:
 SCREEN = (800, 480)
 
 
+# Written once simctl has timed out on the CarPlay screen: the next captures go straight to the window (each timeout
+# takes minutes).
+SIMCTL_FAILED = ROOT / "build/carplay-debug/simctl-failed"
+
+
 def capture(udid: str, path: Path) -> Image.Image:
-    """The CarPlay screen. Through simctl, retried: the simulator sometimes times out on it ("Timeout waiting for screen
-    surfaces", exit 60). Xcode 27's simctl with Xcode 26's Simulator app (the Screenshots workflow) can time out every
-    time: then the CarPlay window itself is captured from the Mac's screen, at the screen's size."""
-    command = ["xcrun", "simctl", "io", udid, "screenshot", "--display=external", "--type=png", str(path)]
-    for attempt in range(3):
+    """The CarPlay screen, through simctl. Xcode 27's simctl with Xcode 26's Simulator app (the Screenshots workflow)
+    times out on it ("Timeout waiting for screen surfaces", exit 60): then, and from then on, the CarPlay window itself
+    is captured from the Mac's screen, at the screen's size."""
+    if not SIMCTL_FAILED.exists():
+        command = ["xcrun", "simctl", "io", udid, "screenshot", "--display=external", "--type=png", str(path)]
+        started = time.monotonic()
         result = subprocess.run(command, capture_output=True, text=True, check=False)
         if result.returncode == 0:
             return Image.open(path)
-        print(f"simctl CarPlay screenshot failed ({result.returncode}): {result.stderr.strip()}", file=sys.stderr)
-        time.sleep(2 * (attempt + 1))
+        print(
+            f"simctl CarPlay screenshot failed ({result.returncode}, {time.monotonic() - started:.0f} s): "
+            f"{result.stderr.strip()}; the window from now on",
+            file=sys.stderr,
+        )
+        SIMCTL_FAILED.parent.mkdir(parents=True, exist_ok=True)
+        SIMCTL_FAILED.touch()
     return capture_window(path)
 
 
